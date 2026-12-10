@@ -179,6 +179,13 @@ int main(int argc, char** argv) {
                     (unsigned long long)stats.batches, (unsigned long long)stats.sq_doorbells,
                     (unsigned long long)stats.cq_doorbells, (unsigned long long)stats.cq_reads,
                     (unsigned long long)stats.failures);
+        // 8 + 8 + 8 + 300 + 300 + 1 requests submit; the invalid and zero-count
+        // batches do not. Reads may be copied more than once by the fused policy.
+        check(stats.failures == 0, "counter: no transport failures");
+        check(stats.nvme_submitted == 625, "counter: 625 commands submitted");
+        check(stats.nvme_completed == 625, "counter: 625 commands completed");
+        check(stats.data_writes == 308, "counter: 308 write pages copied");
+        check(stats.data_reads >= 317, "counter: read pages copied");
     }
     t.close();
     std::printf("%s\n", failures ? "RESULT: FAIL" : "RESULT: PASS");

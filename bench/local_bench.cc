@@ -76,7 +76,7 @@ int main(int argc, char** argv) {
     const int iterations = std::stoi(argv[7]);
     const std::string mode = argv[8];
     const std::string policy_name = argv[9];
-    if (links_n < 1 || links_n > 64 || batch < 1 || batch > 4096 || iterations < 1 ||
+    if (links_n < 1 || links_n > 64 || batch < 1 || batch > 262144 || iterations < 1 ||
         (mode != "read" && mode != "write") ||
         (policy_name != "fused" && policy_name != "pipelined")) {
         std::fprintf(stderr, "Invalid arguments\n");
@@ -92,8 +92,10 @@ int main(int argc, char** argv) {
         options.gpu = gpu;
         options.index = index;
         options.qid = qid_base + uint32_t(i);
-        options.first_block = 0;
-        options.block_count = 0;
+        // Each queue owns a distinct block range so the measurement is not a
+        // hot set shared by every link.
+        options.first_block = uint64_t(i) * batch;
+        options.block_count = batch;
         if (int rc = io::open_local_link(options, &links[i].link))
             fail("open_local_link", rc);
     }
@@ -154,6 +156,7 @@ int main(int argc, char** argv) {
                 gpu, index, qid_base, batch, iterations, mode.c_str(), policy_name.c_str());
     std::printf("%5s %10s %10s %10s %9s %9s %9s %9s %9s\n", "links", "kIOPS", "MiB/s", "batch_us",
                 "io_us_min", "io_us_avg", "io_us_p50", "io_us_p99", "io_us_max");
+    std::printf("# batch_us is one batch round-trip; io_us_* = batch_us/(links*batch) = 1/IOPS\n");
 
     io::LinkStatistics total_stats{};
     for (int l : scales) {
