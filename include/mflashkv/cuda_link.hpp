@@ -103,6 +103,16 @@ struct LinkStateDevice {
     uint32_t fault = 0;
 };
 enum class LinkTransport : uint32_t { None, RoCE, Local };
+// CPU doorbell relay for architectures without GPU MMIO stores (pre-sm_90).
+// The GPU publishes {value, seq} here; a pinned host thread writes the BAR.
+struct alignas(64) LocalMailbox {
+    uint32_t sq_value, sq_seq, cq_value, cq_seq, stop;
+    uint32_t reserved[11];
+};
+struct LocalRing {
+    uint64_t mailbox = 0; // CUDA device address of the host mailbox
+    uint32_t sq_seq = 0, cq_seq = 0, reserved = 0;
+};
 struct DeviceLink : IoLinkDevice {
     uint64_t link_id = 0, timeout_ns = 0;
     LinkLocalDevice local{};
@@ -110,6 +120,7 @@ struct DeviceLink : IoLinkDevice {
     LinkStateDevice state{};
     LinkStatistics statistics{};
     LinkTransport transport = LinkTransport::RoCE;
+    LocalRing ring{};
 };
 
 enum class LinkLifecycle : uint32_t { Empty, Prepared, Ready, Closing, RecoveryRequired };

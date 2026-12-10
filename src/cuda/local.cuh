@@ -17,10 +17,35 @@ __device__ inline void copy_page(const Lanes& lanes, uint8_t* dst, const uint8_t
     }
 }
 
+// Read a page that an NVMe device wrote to host DRAM. Volatile loads bypass the
+// GPU caches; a normal load can return a stale line on pre-sm_90 parts.
+__device__ inline void copy_page_read(const Lanes& lanes, uint8_t* dst, const uint8_t* src) {
+    auto* s = reinterpret_cast<const volatile uint64_t*>(src);
+    auto* d = reinterpret_cast<uint64_t*>(dst);
+    for (uint32_t i = lanes.rank; i < kBlockBytes / sizeof(uint64_t); i += lanes.size)
+        d[i] = s[i];
+}
+
 // Called by the leader after all SQ/data stores (or CQ reads) have joined the warp.
-__device__ inline void nvme_doorbell(uint64_t addr, uint32_t value) {
+// sm_90+ can post the MMIO doorbell directly. Older parts relay through host DRAM:
+// the GPU publishes {value, seq}, a pinned host thread writes the BAR.
+__device__ inline void nvme_doorbell(DeviceLink* q, bool sq, uint32_t value) {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900
+    const uint64_t addr = sq ? q->remote.memory.sqdb.addr : q->remote.memory.cqdb.addr;
     asm volatile("fence.acq_rel.sys;\n\tst.global.mmio.relaxed.sys.u32 [%0], %1;" ::"l"(addr), "r"(value)
                  : "memory");
+#else
+    auto* mb = reinterpret_cast<volatile LocalMailbox*>(q->ring.mailbox);
+    if (sq) {
+        mb->sq_value = value;
+        __threadfence_system();
+        mb->sq_seq = ++q->ring.sq_seq;
+    } else {
+        mb->cq_value = value;
+        __threadfence_system();
+        mb->cq_seq = ++q->ring.cq_seq;
+    }
+#endif
 }
 
 __device__ inline bool post_local(DeviceLink* q, const Lanes& lanes, Operation op, const IoRequest* req,
@@ -43,7 +68,7 @@ __device__ inline bool post_local(DeviceLink* q, const Lanes& lanes, Operation o
     }
     sync(lanes);
     if (!lanes.rank)
-        nvme_doorbell(q->remote.memory.sqdb.addr, tail);
+        nvme_doorbell(q, true, tail);
     return true;
 }
 
@@ -63,11 +88,15 @@ __device__ inline LocalReadScratch& local_read_scratch() {
 }
 
 __device__ inline void init_read_barriers(LocalReadScratch& scratch) {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900
     if (threadIdx.x < kLocalReadWarps) {
         const uint32_t barrier = __cvta_generic_to_shared(&scratch.barriers[threadIdx.x]);
         asm volatile("mbarrier.init.shared::cta.b64 [%0], 1;\n\tfence.proxy.async.shared::cta;"
                      :: "r"(barrier) : "memory");
     }
+#else
+    (void)scratch;
+#endif
     __syncthreads();
 }
 
@@ -80,9 +109,10 @@ template <bool Pipelined>
 __device__ inline void copy_slots(DeviceLink* q, const Lanes& lanes, LocalReadScratch& scratch,
                                   const uint32_t* seen) {
     const unsigned warp = threadIdx.x / 32;
+    const bool skip_completed = !Pipelined && scratch.completed != 0;
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900
     const uint32_t page = __cvta_generic_to_shared(scratch.pages[warp]);
     const uint32_t barrier = __cvta_generic_to_shared(&scratch.barriers[warp]);
-    const bool skip_completed = !Pipelined && scratch.completed != 0;
     for (unsigned i = warp; i < scratch.count; i += kLocalReadWarps) {
         if (skip_completed && (seen[i / 32] & (1u << (i % 32))))
             continue;
@@ -106,6 +136,17 @@ __device__ inline void copy_slots(DeviceLink* q, const Lanes& lanes, LocalReadSc
         copy_page(lanes, scratch.requests[slot].address, scratch.pages[warp]);
         sync(lanes);
     }
+#else
+    // No TMA before sm_90: each warp copies its share of the wave straight from
+    // the SSD slot in host DRAM to the application page, bypassing the caches.
+    for (unsigned i = warp; i < scratch.count; i += kLocalReadWarps) {
+        if (skip_completed && (seen[i / 32] & (1u << (i % 32))))
+            continue;
+        const uint32_t slot = Pipelined ? scratch.slots[i] : i;
+        copy_page_read(lanes, scratch.requests[slot].address, slot_address(q, slot));
+    }
+    sync(lanes);
+#endif
 }
 
 template <bool Pipelined>
@@ -184,7 +225,7 @@ __device__ inline WaveResult finish_local(DeviceLink* q, const Lanes& lanes, con
             return WaveResult::TransportError;
     }
     if (!lanes.rank) {
-        nvme_doorbell(q->remote.memory.cqdb.addr, q->state.nvme.cq_head);
+        nvme_doorbell(q, false, q->state.nvme.cq_head);
         ++q->statistics.cq_doorbells;
     }
     sync(lanes);

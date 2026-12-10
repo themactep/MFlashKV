@@ -62,7 +62,7 @@ int read_cuda(const mflashkv::IoBatch* batches, uint32_t n, cudaStream_t stream)
 }
 ```
 
-Pair the two kernels in stream order, or use an event or graph edge across CUDA streams. One warp owns each link's queues. CUDA Local uses 16 warps to copy read data to the addresses in the requests. The optional final argument of `cuda::finish_batches` selects the read policy.
+Pair the two kernels in stream order, or use an event or graph edge across CUDA streams. One warp owns each link's queues. CUDA Local uses 16 warps to copy read data to the addresses in the requests. On pre-sm_90 GPUs the copies read the SSD staging slots with volatile system loads, and a busy-polling host thread relays the SQ/CQ doorbells; sm_90+ writes them from the GPU. The optional final argument of `cuda::finish_batches` selects the read policy.
 
 | Read policy | CUDA Local | CUDA RoCE |
 |---|---|---|

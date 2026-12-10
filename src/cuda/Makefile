@@ -12,9 +12,10 @@ BUILD := $(ROOT)/build/$(if $(filter 1,$(LOCAL_ONLY)),cuda-local,cuda)/$(subst $
 else ifeq ($(LOCAL_ONLY),1)
 override BUILD := $(BUILD)/cuda-local
 endif
-# Honor caller overrides while using g++ for the default C++ compiler.
+# Honor caller overrides. nvcc rejects host compilers newer than 14, so prefer
+# g++-14 when the system default is too new for the installed CUDA toolkit.
 ifeq ($(origin CXX),default)
-CXX := g++
+CXX := $(shell command -v g++-14 2>/dev/null || echo g++)
 endif
 CXX ?= g++
 NVCC := $(CUDA)/bin/nvcc

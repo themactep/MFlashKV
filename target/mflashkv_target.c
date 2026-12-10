@@ -643,7 +643,7 @@ static const struct file_operations target_fops={.owner=THIS_MODULE,.open=target
 #ifdef MFLASHKV_TARGET_LOCAL
     .mmap=local_mmap,
 #endif
-    .unlocked_ioctl=target_ioctl,.llseek=no_llseek};
+    .unlocked_ioctl=target_ioctl,.llseek=noop_llseek};
 static struct miscdevice target_misc={.minor=MISC_DYNAMIC_MINOR,.name="mflashkv_target",.fops=&target_fops,.mode=0600};
 static int __init target_init(void)
 {

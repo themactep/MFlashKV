@@ -32,7 +32,7 @@ Run `make` to list the available targets. Each initiator target builds its libra
 
 | Component | Requirements | Command |
 |---|---|---|
-| CUDA local | Linux x86-64, Hopper or newer GPU, C++17, CUDA Toolkit 12.2 or later, GPU access to the SSD doorbell | `make -j cuda-local DEPTH=256` |
+| CUDA local | Linux x86-64, Volta or newer GPU (sm_70+), C++17, CUDA Toolkit 12.2 or later; sm_90+ posts doorbells from the GPU, older parts use a host relay | `make -j cuda-local DEPTH=256` |
 | CUDA with RoCE | Linux x86-64, Hopper or newer GPU, RoCEv2 NIC supported by DOCA GPUNetIO verbs, C++17, CUDA Toolkit 12.2 or later, DOCA 3.4, libibverbs and libmlx5 development files, and GPUDirect RDMA peer-memory support for GPU buffer registration | `make -j cuda DEPTH=256` |
 | Ascend initiator | Linux AArch64, Ascend 950 AIV, UDMA, CANN with Bisheng, matching ACLSHMEM source and library, HCCP headers, libRA and liburma | `make -j ascend` |
 | SSD target | Kernel build tree matching the running kernel, OFED for verbs or UBCORE for URMA (local uses the kernel headers) | `make target TRANSPORT=verbs` / `make target TRANSPORT=urma` / `make target TRANSPORT=local` |
@@ -83,13 +83,13 @@ The [read](examples/cuda/read.cc) and [write](examples/cuda/write.cc) examples r
 
 The default CUDA target (`TRANSPORT=verbs`) serves local and RoCE links on separate QIDs of the same SSD. For example, load it with `queue_count=2` and the RoCE options above, open QID 1 with `cuda::open_local_link`, and export QID 2 with `target/target_ctl prepare 0 2 "$RUN_DIRECTORY/target.bin"`. For local access alone, omit the HCA and GID parameters. The commands below also build without RDMA dependencies.
 
-On the GPU host, use the same exclusive SSD setup described above. The target chooses the staging memory. The GPU writes the NVMe SQ and rings the SSD doorbell. By default, `finish` takes a CQ snapshot, loads the wave's staging slots into shared memory with Hopper TMA, and scatters the pages to their request addresses using 16 warps. If the snapshot is incomplete, the next pass copies only the slots still awaiting a completion.
+On the GPU host, use the same exclusive SSD setup described above. The target chooses the staging memory and the GPU writes the NVMe SQ. On sm_90+ the GPU also posts the SSD doorbell and `finish` loads the wave's staging slots into shared memory with TMA before scattering them with 16 warps. On sm_70 through sm_89 the GPU copies each slot straight to its request address with volatile system loads, and a busy-polling host thread relays the SQ/CQ doorbells from a host mailbox. If a snapshot is incomplete, the next pass copies only the slots still awaiting a completion.
 
 ```sh
-make -j cuda-local DEPTH=256
+make -j cuda-local DEPTH=256 ARCH=sm_70   # sm_70 for V100; sm_90 on Hopper
 make target TRANSPORT=local
 sudo insmod target/mflashkv_target.ko bdfs="$SSD_BDF" serials="$SSD_SERIAL" queue_count=1 queue_depth=256
-sudo build/cuda-local/sm_90/d256/read --local "$GPU" 0 1 "$BLOCK" output.bin
+sudo build/cuda-local/sm_70/d256/read --local "$GPU" 0 1 "$BLOCK" output.bin
 ```
 
 For writes, use `write --local "$GPU" 0 1 "$BLOCK" input.bin` on a fresh QID. Slots default to DRAM. For GPU HBM, build with `make target-hbm TRANSPORT=local`, load with `hbm=1`, then run `target/target_hbm "$GPU" 0 1` and wait for `HBM READY`. HBM requires SSD peer DMA and GPU ordering of incoming writes. The helper owns the HBM allocation for the session. Close the local links before stopping the target. A closed QID becomes available again when the target is reinitialized.
