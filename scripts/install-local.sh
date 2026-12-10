@@ -51,6 +51,7 @@ Libs: -L\${libdir} -lmflashkv_cuda
 Libs.private: -lcudart -lcuda -pthread
 EOF
 install -m644 INSTALL.md "$PREFIX/share/doc/mflashkv/INSTALL.md"
+install -m644 docs/MULTI_GPU.md "$PREFIX/share/doc/mflashkv/MULTI_GPU.md"
 
 cat > /etc/mflashkv/target.conf <<EOF
 # Managed by scripts/install-local.sh

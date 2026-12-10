@@ -66,7 +66,9 @@ c++ -std=c++17 -I/usr/local/include app.cc -L/usr/local/lib -lmflashkv_cuda \
 ```
 
 A local link claims one QID (root is required: the device node is `0600` and the
-target checks `CAP_SYS_RAWIO`). Use `cuda::open_local_link` with the GPU, target
+target checks `CAP_SYS_RAWIO`). Multi-GPU mapping and QID planning:
+[`docs/MULTI_GPU.md`](docs/MULTI_GPU.md), installed as
+`/usr/local/share/doc/mflashkv/MULTI_GPU.md`. Use `cuda::open_local_link` with the GPU, target
 index, QID and block range, submit `IoBatch` descriptors, and close the link
 with `cuda::close_link`. See `include/mflashkv/cuda.hpp` and
 `examples/cuda/common.hpp`.
