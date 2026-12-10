@@ -18,7 +18,7 @@ and benchmark, and the target module, then installs:
 |---|---|
 | `/usr/local/include/mflashkv` | CUDA local and UAPI headers |
 | `/usr/local/lib/libmflashkv_cuda.a` | static initiator library |
-| `/usr/local/bin/mflashkv-{read,write,bench,test}` | examples and tools |
+| `/usr/local/bin/mflashkv-{read,write,bench,test,stream}` | examples, benchmark and streaming tools |
 | `/usr/local/sbin/mflashkv-target` | load/stop/restart/status helper |
 | `/usr/local/sbin/mflashkv-target-ctl` | target control (`query`, `stop`) |
 | `/lib/modules/$(uname -r)/extra/mflashkv_target.ko` | kernel module |
@@ -68,7 +68,9 @@ c++ -std=c++17 -I/usr/local/include app.cc -L/usr/local/lib -lmflashkv_cuda \
 A local link claims one QID (root is required: the device node is `0600` and the
 target checks `CAP_SYS_RAWIO`). Multi-GPU mapping and QID planning:
 [`docs/MULTI_GPU.md`](docs/MULTI_GPU.md), installed as
-`/usr/local/share/doc/mflashkv/MULTI_GPU.md`. Use `cuda::open_local_link` with the GPU, target
+`/usr/local/share/doc/mflashkv/MULTI_GPU.md`. The large-model feasibility
+report is [`docs/LARGE_MODELS.md`](docs/LARGE_MODELS.md), installed as
+`/usr/local/share/doc/mflashkv/LARGE_MODELS.md`. Use `cuda::open_local_link` with the GPU, target
 index, QID and block range, submit `IoBatch` descriptors, and close the link
 with `cuda::close_link`. See `include/mflashkv/cuda.hpp` and
 `examples/cuda/common.hpp`.

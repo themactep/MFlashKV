@@ -34,6 +34,7 @@ install -m755 "$BUILD/read" "$PREFIX/bin/mflashkv-read"
 install -m755 "$BUILD/write" "$PREFIX/bin/mflashkv-write"
 install -m755 "$BUILD/bench" "$PREFIX/bin/mflashkv-bench"
 install -m755 "$BUILD/local_test" "$PREFIX/bin/mflashkv-test"
+install -m755 "$BUILD/stream_bench" "$PREFIX/bin/mflashkv-stream"
 install -m755 target/target_ctl "$PREFIX/sbin/mflashkv-target-ctl"
 install -m755 scripts/mflashkv-target "$PREFIX/sbin/mflashkv-target"
 install -m644 scripts/mflashkv-target.service /etc/systemd/system/mflashkv-target.service
@@ -52,6 +53,9 @@ Libs.private: -lcudart -lcuda -pthread
 EOF
 install -m644 INSTALL.md "$PREFIX/share/doc/mflashkv/INSTALL.md"
 install -m644 docs/MULTI_GPU.md "$PREFIX/share/doc/mflashkv/MULTI_GPU.md"
+install -m644 docs/LARGE_MODELS.md "$PREFIX/share/doc/mflashkv/LARGE_MODELS.md"
+install -d "$PREFIX/share/doc/mflashkv/results"
+install -m644 docs/results/*.svg docs/results/*.json docs/results/*.py "$PREFIX/share/doc/mflashkv/results/"
 
 cat > /etc/mflashkv/target.conf <<EOF
 # Managed by scripts/install-local.sh
@@ -75,7 +79,7 @@ fi
 echo "installed:"
 echo "  library   $PREFIX/lib/libmflashkv_cuda.a"
 echo "  headers   $PREFIX/include/mflashkv"
-echo "  tools     $PREFIX/bin/mflashkv-{read,write,bench,test}"
+echo "  tools     $PREFIX/bin/mflashkv-{read,write,bench,test,stream}"
 echo "  target    $PREFIX/sbin/mflashkv-target{,-ctl}"
 echo "  module    /lib/modules/$(uname -r)/extra/mflashkv_target.ko"
 echo "  config    /etc/mflashkv/target.conf (BDF=$SSD_BDF queues=$QUEUES depth=$DEPTH)"

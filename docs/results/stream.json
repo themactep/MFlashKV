@@ -1,0 +1,18 @@
+{
+  "chunks_mb": [16, 64, 256, 1024],
+  "ssd_gibs": [2.5123, 2.5414, 2.5457, 2.5471],
+  "host_gibs": [5.5523, 5.5725, 5.5778, 5.5810],
+  "ssd_chunk_ms": [6.209, 24.576, 98.177, 392.568],
+  "host_chunk_ms": [2.813, 11.215, 44.819, 179.177],
+  "prefill_gibs": 0.330,
+  "capacities_gib": {"vram": 64.0, "host": 112.6, "ssd": 222.0},
+  "models": [
+    {"label": "7B FP16", "gib": 13.04, "fit": "vram"},
+    {"label": "13B FP16", "gib": 24.21, "fit": "vram"},
+    {"label": "30B FP16", "gib": 55.88, "fit": "vram"},
+    {"label": "70B FP8", "gib": 65.19, "fit": "host"},
+    {"label": "70B FP16", "gib": 130.39, "fit": "ssd"},
+    {"label": "175B FP8", "gib": 162.98, "fit": "ssd"},
+    {"label": "175B FP16", "gib": 325.96, "fit": "none"}
+  ]
+}

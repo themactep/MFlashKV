@@ -41,7 +41,7 @@ OBJECTS += $(BUILD)/host.o
 endif
 
 EXAMPLES := $(addprefix $(BUILD)/,read write)
-TOOLS := $(addprefix $(BUILD)/,bench local_test)
+TOOLS := $(addprefix $(BUILD)/,bench local_test stream_bench)
 
 .PHONY: all
 all: $(BUILD)/libmflashkv_cuda.a $(EXAMPLES) $(TOOLS)
@@ -64,6 +64,8 @@ $(EXAMPLES): $(BUILD)/%: $(BUILD)/%.o $(BUILD)/libmflashkv_cuda.a
 $(BUILD)/bench: $(ROOT)/bench/local_bench.cc $(BUILD)/libmflashkv_cuda.a | $(BUILD)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< $(BUILD)/libmflashkv_cuda.a $(LDFLAGS) $(CUDA_LDFLAGS) $(HOST_LIBS) $(CUDA_LIBS) $(LDLIBS) -o $@
 $(BUILD)/local_test: $(ROOT)/tests/local_test.cc $(BUILD)/libmflashkv_cuda.a | $(BUILD)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< $(BUILD)/libmflashkv_cuda.a $(LDFLAGS) $(CUDA_LDFLAGS) $(HOST_LIBS) $(CUDA_LIBS) $(LDLIBS) -o $@
+$(BUILD)/stream_bench: $(ROOT)/bench/stream_bench.cc $(BUILD)/libmflashkv_cuda.a | $(BUILD)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< $(BUILD)/libmflashkv_cuda.a $(LDFLAGS) $(CUDA_LDFLAGS) $(HOST_LIBS) $(CUDA_LIBS) $(LDLIBS) -o $@
 
 -include $(wildcard $(BUILD)/*.d)
