@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Load/stop the MFlashKV local NVMe target described by /etc/mflashkv/target.conf.
+set -euo pipefail
+CONF=/etc/mflashkv/target.conf
+[[ -r "$CONF" ]] || { echo "missing $CONF" >&2; exit 1; }
+# shellcheck disable=SC1090
+. "$CONF"
+: "${BDF:?set BDF in $CONF}"
+: "${SERIAL:?set SERIAL in $CONF}"
+: "${QUEUES:=8}"
+: "${DEPTH:=256}"
+MOD=mflashkv_target
+CTL="$(dirname "$(readlink -f "$0")")/mflashkv-target-ctl"
+
+loaded() { lsmod | awk '{print $1}' | grep -qx "$MOD"; }
+unbind_nvme() {
+    if [[ -e /sys/bus/pci/devices/$BDF/driver ]]; then
+        echo "$BDF" > /sys/bus/pci/drivers/nvme/unbind 2>/dev/null || true
+    fi
+}
+bind_nvme() {
+    if [[ -e /sys/bus/pci/devices/$BDF && ! -e /sys/bus/pci/devices/$BDF/driver ]]; then
+        echo "$BDF" > /sys/bus/pci/drivers/nvme/bind 2>/dev/null || true
+    fi
+}
+do_load() {
+    if loaded; then
+        echo "$MOD already loaded"
+        return 0
+    fi
+    [[ -e /sys/bus/pci/devices/$BDF ]] || { echo "no PCI device $BDF" >&2; return 1; }
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+        unbind_nvme
+        if modprobe "$MOD" bdfs="$BDF" serials="$SERIAL" \
+            queue_count="$QUEUES" queue_depth="$DEPTH"; then
+            echo "loaded $MOD: bdf=$BDF queues=$QUEUES depth=$DEPTH"
+            return 0
+        fi
+        sleep 0.5
+    done
+    echo "failed to load $MOD" >&2
+    return 1
+}
+do_stop() {
+    if loaded; then
+        "$CTL" stop 0 >/dev/null 2>&1 || true
+        for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+            modprobe -r "$MOD" 2>/dev/null && break
+            sleep 0.2
+        done
+        if loaded; then
+            echo "$MOD is still loaded; an initiator may hold a QID" >&2
+            return 1
+        fi
+    fi
+    bind_nvme
+}
+do_status() {
+    if loaded; then
+        echo "module: loaded ($MOD)"
+        "$CTL" query 0 1 2>/dev/null || true
+    else
+        echo "module: not loaded"
+    fi
+    if [[ -e /sys/bus/pci/devices/$BDF/driver ]]; then
+        local drv
+        drv=$(readlink -f "/sys/bus/pci/devices/$BDF/driver")
+        echo "driver: ${drv##*/}"
+    else
+        echo "driver: none (claimed by target)"
+    fi
+}
+case "${1:-status}" in
+    load) do_load ;;
+    stop) do_stop ;;
+    restart) do_stop; do_load ;;
+    status) do_status ;;
+    *) echo "usage: $0 {load|stop|restart|status}" >&2; exit 2 ;;
+esac

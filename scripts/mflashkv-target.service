@@ -1,0 +1,14 @@
+[Unit]
+Description=MFlashKV local NVMe target
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/mflashkv-target load
+ExecStop=/usr/local/sbin/mflashkv-target stop
+TimeoutStartSec=30
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target
