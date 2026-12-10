@@ -87,6 +87,7 @@ __device__ inline bool consume_cq(DeviceLink* q, const Lanes& L, const SubmitSta
     completed += advance;
     sync(L);
     if (!L.rank) {
+        q->statistics.nvme_completed += advance;
         state.cq_head = nvme::ring_advance(head, advance, depth);
         state.cq_phase = phase ^ (head + advance >= depth);
     }

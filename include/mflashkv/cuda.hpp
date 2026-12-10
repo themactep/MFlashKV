@@ -67,6 +67,8 @@ struct IoBuffer {
 // Call only after the target has acknowledged peer connection.
 [[nodiscard]] int activate_link(IoLink*);
 [[nodiscard]] int query_link_state(const IoLink*, LinkLifecycle*);
+// Copy the device-side counters to the host. Synchronize the stream first.
+[[nodiscard]] int link_statistics(const IoLink*, LinkStatistics*);
 [[nodiscard]] int close_link(IoLink*);
 
 // Retire external graphs and stop all submissions first. Isolates every NIC QP before CUDA

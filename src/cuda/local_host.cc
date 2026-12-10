@@ -293,6 +293,24 @@ int query_link_state(const IoLink* link, LinkLifecycle* out) {
     return 0;
 }
 
+int link_statistics(const IoLink* link, LinkStatistics* out) {
+    if (!link || !out || !link->device || link->transport == LinkTransport::None)
+        return -EINVAL;
+    int gpu;
+    if (link->transport == LinkTransport::Local)
+        gpu = link->resources ? link->resources->gpu : 0;
+#ifndef MFLASHKV_CUDA_LOCAL_ONLY
+    else if (link->transport == LinkTransport::RoCE)
+        gpu = link->context ? link->context->options.gpu : 0;
+#endif
+    else
+        return -EINVAL;
+    if (int rc = detail::cuda_error(cudaSetDevice(gpu)))
+        return rc;
+    return detail::cuda_error(
+        cudaMemcpy(out, &link->device->statistics, sizeof(*out), cudaMemcpyDeviceToHost));
+}
+
 int close_link(IoLink* link) {
     if (!link)
         return -EINVAL;

@@ -57,9 +57,12 @@ __device__ inline bool post_local(DeviceLink* q, const Lanes& lanes, Operation o
     if (__any_sync(lanes.mask, bad) || q->state.fault)
         return false;
     const bool write = op == Operation::Write;
-    if (write)
+    if (write) {
         for (uint32_t i = 0; i < n; ++i)
             copy_page(lanes, slot_address(q, i), req[i].address);
+        if (!lanes.rank)
+            q->statistics.data_writes += n;
+    }
     auto* sq = reinterpret_cast<nvme::Command*>(q->remote.memory.sq.addr);
     for (uint32_t i = lanes.rank; i < n; i += lanes.size) {
         const uint32_t pos = nvme::ring_advance(q->state.nvme.sq_tail, i, nv.depth);

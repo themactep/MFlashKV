@@ -41,9 +41,10 @@ OBJECTS += $(BUILD)/host.o
 endif
 
 EXAMPLES := $(addprefix $(BUILD)/,read write)
+TOOLS := $(addprefix $(BUILD)/,bench local_test)
 
 .PHONY: all
-all: $(BUILD)/libmflashkv_cuda.a $(EXAMPLES)
+all: $(BUILD)/libmflashkv_cuda.a $(EXAMPLES) $(TOOLS)
 $(BUILD):
 	mkdir -p $@
 
@@ -59,5 +60,10 @@ $(BUILD)/libmflashkv_cuda.a: $(OBJECTS)
 
 $(EXAMPLES): $(BUILD)/%: $(BUILD)/%.o $(BUILD)/libmflashkv_cuda.a
 	$(CXX) $(LDFLAGS) $(CUDA_LDFLAGS) $^ $(HOST_LIBS) $(CUDA_LIBS) $(LDLIBS) -o $@
+
+$(BUILD)/bench: $(ROOT)/bench/local_bench.cc $(BUILD)/libmflashkv_cuda.a | $(BUILD)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< $(BUILD)/libmflashkv_cuda.a $(LDFLAGS) $(CUDA_LDFLAGS) $(HOST_LIBS) $(CUDA_LIBS) $(LDLIBS) -o $@
+$(BUILD)/local_test: $(ROOT)/tests/local_test.cc $(BUILD)/libmflashkv_cuda.a | $(BUILD)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< $(BUILD)/libmflashkv_cuda.a $(LDFLAGS) $(CUDA_LDFLAGS) $(HOST_LIBS) $(CUDA_LIBS) $(LDLIBS) -o $@
 
 -include $(wildcard $(BUILD)/*.d)

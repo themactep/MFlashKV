@@ -35,8 +35,10 @@ inline constexpr bool valid_queue_depth(uint32_t depth) {
 
 struct LinkStatistics {
     uint64_t nvme_submitted = 0;
+    uint64_t nvme_completed = 0;
     uint64_t cq_reads = 0;   // snapshot rounds; a wrapped snapshot has two WQEs
     uint64_t data_reads = 0; // 4 KiB page fetches, including retries; not WQEs
+    uint64_t data_writes = 0;
     uint64_t sq_doorbells = 0;
     uint64_t cq_doorbells = 0;
     uint64_t rdma_ops = 0;

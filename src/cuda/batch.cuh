@@ -52,6 +52,8 @@ __device__ inline bool post_roce(DeviceLink* q, const Lanes& L, Operation op, co
         enqueue(q, L, true, q->remote.memory.data, 0, req[0].address, req[0].lkey, n * kBlockBytes, false);
     else if (write)
         scatter_pages(q, L, req, 0, n, true);
+    if (write && !L.rank)
+        q->statistics.data_writes += n;
     for (uint32_t i = L.rank; i < n; i += L.size) {
         q->local.storage->nvme_sq_staging[i] = block_command(q, op, i, req[i].block_id);
         results[i] = {IoCode::Pending};
