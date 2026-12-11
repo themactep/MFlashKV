@@ -66,9 +66,27 @@ DEPTH=$DEPTH
 EOF
 chmod 644 /etc/mflashkv/target.conf
 
-install -d "/lib/modules/$(uname -r)/extra"
-install -m644 target/mflashkv_target.ko "/lib/modules/$(uname -r)/extra/mflashkv_target.ko"
-depmod -a "$(uname -r)"
+if command -v dkms >/dev/null 2>&1; then
+    VER=1.0
+    SRC=/usr/src/mflashkv-$VER
+    rm -rf "$SRC"
+    install -d "$SRC/target" "$SRC/include"
+    install -m644 target/Makefile target/mflashkv_target.c target/target_ctl.c target/*.h "$SRC/target/"
+    cp -a include/mflashkv "$SRC/include/"
+    install -m644 dkms.conf "$SRC/dkms.conf"
+    dkms remove -m mflashkv -v "$VER" --all >/dev/null 2>&1 || true
+    dkms add "$SRC"
+    dkms build -m mflashkv -v "$VER"
+    rm -f "/lib/modules/$(uname -r)/extra/mflashkv_target.ko"
+    depmod -a "$(uname -r)"
+    dkms install -m mflashkv -v "$VER"
+    depmod -a "$(uname -r)"
+else
+    echo "dkms not found; installing the module to /lib/modules/$(uname -r)/extra" >&2
+    install -d "/lib/modules/$(uname -r)/extra"
+    install -m644 target/mflashkv_target.ko "/lib/modules/$(uname -r)/extra/mflashkv_target.ko"
+    depmod -a "$(uname -r)"
+fi
 systemctl daemon-reload
 
 if [[ "$ENABLE" == 1 ]]; then
@@ -81,6 +99,6 @@ echo "  library   $PREFIX/lib/libmflashkv_cuda.a"
 echo "  headers   $PREFIX/include/mflashkv"
 echo "  tools     $PREFIX/bin/mflashkv-{read,write,bench,test,stream}"
 echo "  target    $PREFIX/sbin/mflashkv-target{,-ctl}"
-echo "  module    /lib/modules/$(uname -r)/extra/mflashkv_target.ko"
+echo "  module    $(modinfo -F filename mflashkv_target 2>/dev/null || echo 'DKMS mflashkv/1.0')"
 echo "  config    /etc/mflashkv/target.conf (BDF=$SSD_BDF queues=$QUEUES depth=$DEPTH)"
 [[ "$ENABLE" == 1 ]] && echo "  service   mflashkv-target (enabled, active)"

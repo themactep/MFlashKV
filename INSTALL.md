@@ -21,13 +21,15 @@ and benchmark, and the target module, then installs:
 | `/usr/local/bin/mflashkv-{read,write,bench,test,stream}` | examples, benchmark and streaming tools |
 | `/usr/local/sbin/mflashkv-target` | load/stop/restart/status helper |
 | `/usr/local/sbin/mflashkv-target-ctl` | target control (`query`, `stop`) |
-| `/lib/modules/$(uname -r)/extra/mflashkv_target.ko` | kernel module |
+| `/lib/modules/$(uname -r)/updates/dkms/` | kernel module (DKMS-managed) |
 | `/etc/mflashkv/target.conf` | BDF, serial, queue count and depth |
 | `/etc/systemd/system/mflashkv-target.service` | boot-time target |
 
 The service is enabled and started. The configuration is generated from the
 environment variables; `QUEUES` defaults to 8 and `DEPTH` to 256. Set
-`ENABLE=0` to install without starting the service.
+`ENABLE=0` to install without starting the service. The module is registered
+with DKMS as `mflashkv/1.0`, so a new kernel rebuilds and installs it
+automatically.
 
 ## Service control
 
@@ -93,21 +95,30 @@ sudo ALLOW_WRITE=1 SSD_BDF=0000:02:00.0 SSD_SERIAL=S7XLNF0Y747551 \
 
 ## Kernel updates
 
-The module is out-of-tree. After a kernel update, re-run the installer to
-rebuild it against the running kernel:
+The target module is registered with DKMS as `mflashkv/1.0`. The dkms kernel
+hook builds and installs it when a new kernel is installed, and the
+`mflashkv-target` service loads it at boot.
 
 ```sh
-sudo SSD_BDF=... SSD_SERIAL=... scripts/install-local.sh
+dkms status -m mflashkv
 ```
+
+If a build fails, inspect the per-kernel log under `/var/lib/dkms/mflashkv/1.0/`
+and rebuild with `dkms build -m mflashkv -v 1.0 -k <kernel>`. The userspace
+library and tools do not depend on the kernel version; re-run the installer when
+the source changes. The functional test and benchmarks are not run
+automatically: they take over the drive and write data.
 
 ## Uninstall
 
 ```sh
 sudo systemctl disable --now mflashkv-target
+sudo dkms remove -m mflashkv -v 1.0 --all || true
+sudo rm -rf /usr/src/mflashkv-1.0
 sudo rm -f /lib/modules/$(uname -r)/extra/mflashkv_target.ko
 sudo depmod -a
 sudo rm -rf /usr/local/include/mflashkv /usr/local/lib/libmflashkv_cuda.a \
-    /usr/local/bin/mflashkv-{read,write,bench,test} \
+    /usr/local/bin/mflashkv-{read,write,bench,test,stream} \
     /usr/local/sbin/mflashkv-target /usr/local/sbin/mflashkv-target-ctl \
     /etc/mflashkv /etc/systemd/system/mflashkv-target.service
 ```
