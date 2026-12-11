@@ -74,10 +74,10 @@ manifest. The installed target exports eight queues by default (up to 160).
 
 | chunk | SSD GiB/s | SSD chunk ms | host GiB/s | host chunk ms |
 |---:|---:|---:|---:|---:|
-| 16 MB | 2.512 | 6.21 | 5.552 | 2.81 |
-| 64 MB | 2.541 | 24.58 | 5.573 | 11.22 |
-| 256 MB | 2.546 | 98.18 | 5.578 | 44.82 |
-| 1024 MB | 2.547 | 392.57 | 5.581 | 179.18 |
+| 16 MB | 2.512 | 6.21 | 5.551 | 2.81 |
+| 64 MB | 2.538 | 24.61 | 5.571 | 11.22 |
+| 256 MB | 2.547 | 98.14 | 5.579 | 44.81 |
+| 1024 MB | 2.545 | 392.82 | 5.584 | 179.09 |
 
 ![Layer-sized streaming](results/stream-tier.svg)
 
@@ -86,8 +86,8 @@ above 16 MB; the 16 MB case is only 1.4% below 1 GiB, so layer-sized requests do
 not pay a meaningful per-chunk penalty. The host tier is 2.19× faster and flat
 across chunk sizes.
 
-The streaming rate is higher than the earlier queue benchmark (1.70 GiB/s with
-one queue, 1.20 with four, 0.96 for the stock `nvme` + fio path). The difference
+The streaming rate is higher than the earlier queue benchmark (1.82 GiB/s with
+one queue, 1.22 with four, 1.63 for the stock `nvme` + fio path at 12 jobs). The difference
 is the access pattern: the streaming test reads a contiguous 8 GiB region in
 large sequential chunks, while the queue benchmark cycles a 1 GB working set at
 4 KiB granularity. Model loading resembles the former.
@@ -109,8 +109,8 @@ large sequential chunks, while the queue benchmark cycles a 1 GB working set at
 | 175B FP8 | 163.0 GiB | SSD | 64.0 s | — | 11.7 ms | ~5,500× |
 | 175B FP16 | 326.0 GiB | no tier | — | — | 11.7 ms | — |
 
-Sizes are GiB; full-pass times use the measured 2.546 GiB/s (SSD) and
-5.578 GiB/s (host) at 256 MB chunks. Compute assumes 2 FLOPs per parameter per
+Sizes are GiB; full-pass times use the measured 2.547 GiB/s (SSD) and
+5.579 GiB/s (host) at 256 MB chunks. Compute assumes 2 FLOPs per parameter per
 token at an achievable 30 TFLOP/s; the V100 SXM2 FP16 peak is higher, so the
 I/O-bound conclusion is conservative. The host column is empty when the model
 does not fit host DRAM; 175B FP16 exceeds the SSD. The 30B FP16 fit leaves only
@@ -165,9 +165,10 @@ store for cold data.
 
 MFlashKV's GPU-initiated path matters because the device, not the CPU, decides
 what to fetch. It sustains 2.55 GiB/s from one queue with no per-I/O CPU
-submission; the earlier queue benchmark shows one GPU queue beating a CPU job by
-5.2× in 4K IOPS. For expert routing or paged KV, that is the right control
-point. The costs on V100 are the host doorbell relay, the host-DRAM staging hop,
+submission; the earlier queue benchmark shows one GPU queue beating a single CPU
+job by 5.7× in 4K IOPS and edging the 12-job fio plateau (1.82 vs 1.63 GiB/s),
+while four queues (1.22) sit inside the fio multi-job range. For expert routing or paged KV, that is the
+right control point. The costs on V100 are the host doorbell relay, the host-DRAM staging hop,
 and 4 KiB granularity. The untested `hbm=1` mode would remove the staging hop;
 Hopper removes the relay.
 
@@ -180,8 +181,9 @@ bandwidth and an estimated compute rate, not end-to-end transformer runs. We did
 not test overlap of I/O and compute, a real MoE or KV workload, the HBM target,
 or multi-process multi-GPU streaming. The SSD is a single DRAM-less client drive
 on PCIe 3.0 x4; a datacenter drive or a wider link would change the absolute
-rates. The fio comparison numbers come from the earlier QD256 benchmark, not
-this streaming test. FUA writes bound checkpoints; the measured prefill includes
+rates. The fio comparison numbers come from the QD256 benchmark, not this streaming
+test; the fio multi-job plateau varied between runs on this host (0.96 GiB/s
+earlier, 1.58–1.63 now), so treat the exact multi-job figure as a range. FUA writes bound checkpoints; the measured prefill includes
 them.
 
 ## 9. Related work

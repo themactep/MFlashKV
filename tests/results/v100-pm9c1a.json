@@ -8,28 +8,28 @@
   },
   "read_1g": {
     "mflashkv": [
-      {"label": "1 queue", "kIOPS": 444.6, "GiB_s": 1.70},
-      {"label": "2 queues", "kIOPS": 411.6, "GiB_s": 1.57},
-      {"label": "4 queues", "kIOPS": 315.6, "GiB_s": 1.20}
+      {"label": "1 queue", "kIOPS": 477.4, "GiB_s": 1.82},
+      {"label": "2 queues", "kIOPS": 445.5, "GiB_s": 1.70},
+      {"label": "4 queues", "kIOPS": 321.0, "GiB_s": 1.22}
     ],
     "fio": [
-      {"label": "1 job", "kIOPS": 85.0, "GiB_s": 0.32},
-      {"label": "4 jobs", "kIOPS": 218.1, "GiB_s": 0.83},
-      {"label": "8 jobs", "kIOPS": 251.4, "GiB_s": 0.96},
-      {"label": "12 jobs", "kIOPS": 252.1, "GiB_s": 0.96}
+      {"label": "1 job", "kIOPS": 83.8, "GiB_s": 0.32},
+      {"label": "4 jobs", "kIOPS": 257.3, "GiB_s": 0.98},
+      {"label": "8 jobs", "kIOPS": 414.7, "GiB_s": 1.58},
+      {"label": "12 jobs", "kIOPS": 426.6, "GiB_s": 1.63}
     ]
   },
   "writes_64m": {
     "mflashkv": [
-      {"label": "1 queue", "kIOPS": 85.1, "MiB_s": 332.3},
-      {"label": "2 queues", "kIOPS": 107.2, "MiB_s": 418.8},
-      {"label": "4 queues", "kIOPS": 109.8, "MiB_s": 428.8}
+      {"label": "1 queue", "kIOPS": 85.8, "MiB_s": 335.0},
+      {"label": "2 queues", "kIOPS": 108.7, "MiB_s": 424.7},
+      {"label": "4 queues", "kIOPS": 110.2, "MiB_s": 430.4}
     ],
-    "fio_fsync_4jobs": {"label": "fio fsync 4j", "kIOPS": 112.6, "MiB_s": 439.7},
-    "fio_writeback_4jobs": {"label": "fio write-back 4j", "kIOPS": 325.2, "MiB_s": 1270.5}
+    "fio_fsync_4jobs": {"label": "fio fsync 4j", "kIOPS": 113.3, "MiB_s": 442.5},
+    "fio_writeback_4jobs": {"label": "fio write-back 4j", "kIOPS": 335.0, "MiB_s": 1308.6}
   },
   "latency_us": {
-    "read": {"mflashkv": 43.7, "fio": 23.0},
-    "durable_write": {"mflashkv": 700.0, "fio": 718.0}
+    "read": {"mflashkv": 43.8, "fio": 29.9},
+    "durable_write": {"mflashkv": 697.4, "fio": 705.1}
   }
 }

@@ -14,6 +14,11 @@ cd "$ROOT"
 [[ ${ALLOW_WRITE:-0} == 1 ]] || { echo "Set ALLOW_WRITE=1: the test overwrites blocks 0..299" >&2; exit 1; }
 [[ -x "$BUILD/local_test" ]] || { echo "Build first: make -j cuda-local DEPTH=256 ARCH=sm_70" >&2; exit 1; }
 
+WAS_SERVICE=0
+if systemctl is-active --quiet mflashkv-target; then
+    WAS_SERVICE=1
+    systemctl stop mflashkv-target
+fi
 stop_target() {
     for _ in 1 2 3 4 5 6 7 8 9 10; do
         target/target_ctl stop 0 >/dev/null 2>&1 || true
@@ -26,6 +31,9 @@ cleanup() {
     stop_target
     if [[ -e /sys/bus/pci/devices/$SSD_BDF && ! -e /sys/bus/pci/devices/$SSD_BDF/driver ]]; then
         echo "$SSD_BDF" > /sys/bus/pci/drivers/nvme/bind 2>/dev/null || true
+    fi
+    if [[ $WAS_SERVICE == 1 ]]; then
+        systemctl start mflashkv-target >/dev/null 2>&1 || true
     fi
 }
 trap cleanup EXIT

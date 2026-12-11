@@ -61,16 +61,22 @@ on the stock `nvme` driver with io_uring, `direct=1`, QD256.
 
 | configuration | kIOPS | GiB/s | notes |
 |---|---:|---:|---|
-| mflashkv, 1 link, batch 65536 | 444.6 | 1.70 | one queue |
-| mflashkv, 2 links | 411.6 | 1.57 | |
-| mflashkv, 4 links | 315.6 | 1.20 | |
-| fio, 1 job QD256 | 85.0 | 0.32 | CPU-submission limited |
-| fio, 4 jobs QD256 | 218.1 | 0.83 | |
-| fio, 8 jobs QD256 | 251.4 | 0.96 | plateaus |
-| fio, 12 jobs QD256 | 252.1 | 0.96 | plateaus |
+| mflashkv, 1 link, batch 65536 | 477.4 | 1.82 | one queue |
+| mflashkv, 2 links | 445.5 | 1.70 | |
+| mflashkv, 4 links | 321.0 | 1.22 | |
+| fio, 1 job QD256 | 83.8 | 0.32 | CPU-submission limited |
+| fio, 4 jobs QD256 | 257.3 | 0.98 | |
+| fio, 8 jobs QD256 | 414.7 | 1.58 | near plateau |
+| fio, 12 jobs QD256 | 426.6 | 1.63 | near plateau |
 
-The single-request round-trip (`BATCH=1 LINKS=1`) is 43.7 us on mflashkv versus
-23.0 us for fio QD1. The two kernel launches and the host doorbell relay cost
+One GPU queue does 5.7x a single fio job and edges the 12-job plateau (1.82 vs
+1.63 GiB/s); four mflashkv queues (1.22) sit inside the fio multi-job range. The
+gain is per-queue/CPU offload, not four-queue aggregate. The fio multi-job plateau
+varied between runs (0.96 GiB/s earlier, 1.58-1.63 now); the per-queue
+comparison is stable.
+
+The single-request round-trip (`BATCH=1 LINKS=1`) is 43.8 us on mflashkv versus
+29.9 us for fio QD1. The two kernel launches and the host doorbell relay cost
 the V100 path here; on sm_90 the GPU posts doorbells directly.
 
 ```sh
@@ -87,25 +93,19 @@ FUA. 64 MB working set.
 
 | configuration | kIOPS | MiB/s | latency |
 |---|---:|---:|---|
-| mflashkv 1 link, batch 4096 | 85.1 | 332 | |
-| mflashkv 2 links | 107.2 | 419 | |
-| mflashkv 4 links | 109.8 | 429 | |
-| fio 4 jobs QD256, `--sync=1` | 112.6 | 440 | 9.1 ms clat |
-| mflashkv single request | 1.4 | 5.6 | 700 us |
-| fio QD1 `--sync=1` | 1.3 | 5.3 | 718 us |
-| fio 4 jobs QD256, write-back | 325.2 | 1270 | not durable |
+| mflashkv 1 link, batch 4096 | 85.8 | 335 | |
+| mflashkv 2 links | 108.7 | 425 | |
+| mflashkv 4 links | 110.2 | 430 | |
+| fio 4 jobs QD256, `--sync=1` | 113.3 | 442 | 9.0 ms clat |
+| mflashkv single request | 1.4 | 5.6 | 697 us |
+| fio QD1 `--sync=1` | 1.4 | 5.4 | 705 us |
+| fio 4 jobs QD256, write-back | 335.0 | 1309 | not durable |
 
 Durable writes are at parity. Non-durable fio write-back is about 3x faster but
 does not provide the FUA guarantee.
 
-### Cache-hot small working set
-
-The earlier 512 KB-per-link measurements are cache-hot: 550.7 kIOPS on one link
-and 749.6 kIOPS (2.86 GiB/s) on four links for pipelined reads. They show the
-queue/relay overhead, not media throughput.
-
 **Takeaway:** on this V100 the GPU path's gain is per-queue efficiency and CPU
-offload. One GPU queue reaches 444 kIOPS where a stock fio job reaches 85 kIOPS,
-and four mflashkv queues beat a 12-job kernel path by about 25% on a cold 1 GB
-range. Durable writes are at parity; single-request read latency is worse on
-V100 because of the relay and the two kernel launches.
+offload. One GPU queue reaches 477 kIOPS where a single fio job reaches 84 kIOPS
+(5.7x) and edges the 12-job kernel plateau (1.82 vs 1.63 GiB/s); four mflashkv
+queues (1.22 GiB/s) sit inside the fio multi-job range. Durable writes are at parity; single-request read
+latency is worse on V100 because of the relay and the two kernel launches.
