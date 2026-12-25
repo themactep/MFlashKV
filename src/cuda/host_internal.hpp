@@ -1,6 +1,8 @@
 #pragma once
 #include "mflashkv/cuda.hpp"
 #include <cuda.h>
+#include <atomic>
+#include <thread>
 #include <vector>
 
 #ifndef MFLASHKV_CUDA_LOCAL_ONLY
@@ -51,6 +53,16 @@ struct LinkResources {
 
     // Local links have no IoContext; retain the GPU and the target QID claim.
     int gpu = 0, target_fd = -1;
+
+    // Pre-sm_90 local links relay doorbells through a pinned host mailbox.
+    // Only sm_90+ needs the BAR page registered for GPU MMIO stores.
+    bool needs_db_device = true;
+    void* mailbox_host = nullptr;
+    void* mailbox_device = nullptr;
+    void* db_host = nullptr;
+    uint32_t sq_db_offset = 0, cq_db_offset = 0;
+    std::thread ring;
+    std::atomic<bool> ring_stop{false};
 };
 struct BufferResources {
     ibv_mr* mr = nullptr;

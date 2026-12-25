@@ -82,11 +82,16 @@ static void checked(cudaError_t e) {
     if (int rc = cuda_error(e))
         throw rc;
 }
-static uint8_t* map_local(LinkResources& r, off_t offset, uint32_t bytes, unsigned int flags = 0) {
+static uint8_t* map_local(LinkResources& r, off_t offset, uint32_t bytes, unsigned int flags = 0,
+                          bool register_device = true) {
     void* host = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, r.target_fd, offset);
     if (host == MAP_FAILED)
         throw -errno;
     r.mappings.push_back({host, bytes, false});
+    if (!register_device) {
+        // CPU-only view (pre-sm_90 doorbell page). No GPU pointer is produced.
+        return static_cast<uint8_t*>(host);
+    }
     checked(cudaHostRegister(host, bytes, cudaHostRegisterMapped | flags));
     r.mappings.back().registered = true;
     void* device = nullptr;
@@ -94,9 +99,40 @@ static uint8_t* map_local(LinkResources& r, off_t offset, uint32_t bytes, unsign
     return static_cast<uint8_t*>(device);
 }
 
+// Pre-sm_90 doorbell relay. The GPU publishes the latest value and bumps the
+// sequence with a system fence between them; this thread writes the BAR.
+static void ring_mailbox(LinkResources* r) {
+    auto* mb = static_cast<LocalMailbox*>(r->mailbox_host);
+    auto* db = static_cast<uint8_t*>(r->db_host);
+    uint32_t last_sq = 0, last_cq = 0;
+    while (!r->ring_stop.load(std::memory_order_relaxed)) {
+        const uint32_t sq = __atomic_load_n(&mb->sq_seq, __ATOMIC_ACQUIRE);
+        if (sq != last_sq) {
+            const uint32_t value = __atomic_load_n(&mb->sq_value, __ATOMIC_RELAXED);
+            *reinterpret_cast<volatile uint32_t*>(db + r->sq_db_offset) = value;
+            last_sq = sq;
+        }
+        const uint32_t cq = __atomic_load_n(&mb->cq_seq, __ATOMIC_ACQUIRE);
+        if (cq != last_cq) {
+            const uint32_t value = __atomic_load_n(&mb->cq_value, __ATOMIC_RELAXED);
+            *reinterpret_cast<volatile uint32_t*>(db + r->cq_db_offset) = value;
+            last_cq = cq;
+        }
+#if defined(__x86_64__) || defined(__i386__)
+        __builtin_ia32_pause();
+#else
+        std::this_thread::yield();
+#endif
+    }
+}
+
 static void map_staging(LinkResources& r, RemoteMemory& memory, const mflashkv_local_claim& claim) {
     const auto& e = claim.target.endpoint;
-    auto* db = map_local(r, MFLASHKV_LOCAL_DB_OFFSET, e.sqdb.bytes, cudaHostRegisterIoMemory);
+    auto* db = map_local(r, MFLASHKV_LOCAL_DB_OFFSET, e.sqdb.bytes, cudaHostRegisterIoMemory,
+                         r.needs_db_device);
+    r.db_host = r.mappings.back().host;
+    r.sq_db_offset = e.sqdb.addr;
+    r.cq_db_offset = e.cqdb.addr;
     memory.sqdb = {reinterpret_cast<uintptr_t>(db + e.sqdb.addr), 0, sizeof(uint32_t)};
     memory.cqdb = {reinterpret_cast<uintptr_t>(db + e.cqdb.addr), 0, sizeof(uint32_t)};
     const uint32_t sq_bytes = e.depth * sizeof(nvme::Command);
@@ -169,6 +205,7 @@ int open_local_link(const LocalLinkOptions& o, IoLink* link) {
         // Reserve the doorbell, queue and data mappings before claiming the QID.
         r->mappings.reserve(4);
         r->gpu = o.gpu;
+        r->needs_db_device = gpu.major >= 9;
         r->target_fd = open(o.target_device, O_RDWR | O_CLOEXEC);
         if (r->target_fd < 0)
             return -errno;
@@ -211,10 +248,22 @@ int open_local_link(const LocalLinkOptions& o, IoLink* link) {
             initial.remote.nvme.first_block += s.partition_start;
             initial.state.nvme = {s.sq_tail, s.cq_head, s.cq_phase, MFLASHKV_SHARED_CID_BASE};
         }
+        detail::checked(cudaHostAlloc(&r->mailbox_host, kBlockBytes, cudaHostAllocMapped));
+        memset(r->mailbox_host, 0, kBlockBytes);
+        detail::checked(cudaHostGetDevicePointer(&r->mailbox_device, r->mailbox_host, 0));
+        initial.ring.mailbox = reinterpret_cast<uintptr_t>(r->mailbox_device);
         detail::checked(cudaMalloc(&r->device, sizeof(initial)));
         detail::checked(cudaMemcpy(r->device, &initial, sizeof(initial), cudaMemcpyHostToDevice));
         detail::checked(cudaStreamSynchronize(nullptr));
         link->device = r->device;
+        r->ring_stop.store(false, std::memory_order_relaxed);
+        if (!r->needs_db_device) {
+            try {
+                r->ring = std::thread(detail::ring_mailbox, r);
+            } catch (...) {
+                throw -EIO;
+            }
+        }
         r->lifecycle = LinkLifecycle::Ready;
         return 0;
     } catch (const std::bad_alloc&) {
@@ -262,11 +311,21 @@ int close_link(IoLink* link) {
             return rc;
     }
     r->lifecycle = LinkLifecycle::Closing;
+    if (r->ring.joinable()) {
+        r->ring_stop.store(true, std::memory_order_relaxed);
+        r->ring.join();
+    }
     if (r->device) {
         if (int rc = detail::cuda_error(cudaFree(r->device)))
             return rc;
         r->device = nullptr;
         link->device = nullptr;
+    }
+    if (r->mailbox_host) {
+        if (int rc = detail::cuda_error(cudaFreeHost(r->mailbox_host)))
+            return rc;
+        r->mailbox_host = nullptr;
+        r->mailbox_device = nullptr;
     }
     while (!r->mappings.empty()) {
         auto& m = r->mappings.back();

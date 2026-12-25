@@ -40,9 +40,25 @@ __device__ inline void copy_page(const Lanes& lanes, uint8_t* dst, const uint8_t
 }
 
 // Called by the leader after all SQ/data stores (or CQ reads) have joined the warp.
-__device__ inline void nvme_doorbell(uint64_t addr, uint32_t value) {
+// sm_90+ can post the MMIO doorbell directly. Older parts relay through host DRAM:
+// the GPU publishes {value, seq}, a pinned host thread writes the BAR.
+__device__ inline void nvme_doorbell(DeviceLink* q, bool sq, uint32_t value) {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900
+    const uint64_t addr = sq ? q->remote.memory.sqdb.addr : q->remote.memory.cqdb.addr;
     asm volatile("fence.acq_rel.sys;\n\tst.global.mmio.relaxed.sys.u32 [%0], %1;" ::"l"(addr), "r"(value)
                  : "memory");
+#else
+    auto* mb = reinterpret_cast<volatile LocalMailbox*>(q->ring.mailbox);
+    if (sq) {
+        mb->sq_value = value;
+        __threadfence_system();
+        mb->sq_seq = ++q->ring.sq_seq;
+    } else {
+        mb->cq_value = value;
+        __threadfence_system();
+        mb->cq_seq = ++q->ring.cq_seq;
+    }
+#endif
 }
 
 __device__ inline bool post_local(DeviceLink* q, const Lanes& lanes, Operation op, const IoRequest* req,
@@ -65,7 +81,7 @@ __device__ inline bool post_local(DeviceLink* q, const Lanes& lanes, Operation o
     }
     sync(lanes);
     if (!lanes.rank)
-        nvme_doorbell(q->remote.memory.sqdb.addr, tail);
+        nvme_doorbell(q, true, tail);
     return true;
 }
 
@@ -178,7 +194,7 @@ __device__ inline bool fence_hbm_reads(DeviceLink* q, const SubmitState& wave, c
     const auto& nv = q->remote.nvme;
     const auto& mem = q->remote.memory;
     if (wave.count == nv.depth - 1) {
-        nvme_doorbell(mem.cqdb.addr, state.cq_head);
+        nvme_doorbell(q, false, state.cq_head);
         ++q->statistics.cq_doorbells;
     }
     uint32_t i = 0;
@@ -191,7 +207,7 @@ __device__ inline bool fence_hbm_reads(DeviceLink* q, const SubmitState& wave, c
     reinterpret_cast<nvme::Command*>(mem.sq.addr)[state.sq_tail] = cmd;
     state.next_cid = nvme::advance_cid(cid, 1);
     state.sq_tail = nvme::ring_advance(state.sq_tail, 1, nv.depth);
-    nvme_doorbell(mem.sqdb.addr, state.sq_tail);
+    nvme_doorbell(q, true, state.sq_tail);
     ++q->statistics.sq_doorbells;
     ++q->statistics.nvme_submitted;
 
@@ -267,7 +283,7 @@ __device__ inline WaveResult finish_local(DeviceLink* q, const Lanes& lanes, con
                 results[i] = {IoCode::Success};
     }
     if (!lanes.rank) {
-        nvme_doorbell(q->remote.memory.cqdb.addr, q->state.nvme.cq_head);
+        nvme_doorbell(q, false, q->state.nvme.cq_head);
         ++q->statistics.cq_doorbells;
     }
     sync(lanes);
