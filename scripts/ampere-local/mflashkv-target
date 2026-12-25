@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Load/stop the MFlashKV target module for the spare NVMe (exclusive, DRAM slots).
+# Usage: mflashkv-target {start|stop|restart|status}
+set -euo pipefail
+SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+. "$SCRIPT_DIR/local-ssd.env"
+: "${MFLASHKV_DIR:=$(cd "$SCRIPT_DIR/../.." && pwd)}"
+
+KO="$MFLASHKV_DIR/target/mflashkv_target.ko"
+CTL="$MFLASHKV_DIR/target/target_ctl"
+
+need_root() { [ "$(id -u)" -eq 0 ] || { echo "run as root (sudo)" >&2; exit 1; }; }
+
+start() {
+    need_root
+    [ "$(getconf PAGESIZE)" = 4096 ] || { echo "PAGE_SIZE must be 4096" >&2; exit 1; }
+    [ -f "$KO" ] || { echo "missing $KO (run: make target TRANSPORT=local)" >&2; exit 1; }
+    if lsmod | awk '$1=="mflashkv_target"{print}' | grep -q .; then
+        echo "mflashkv_target already loaded; run 'mflashkv-target stop' first" >&2; exit 1
+    fi
+    if [ -e "/sys/bus/pci/devices/$SSD_BDF/driver" ]; then
+        echo "$SSD_BDF is still bound to $(basename "$(readlink -f /sys/bus/pci/devices/$SSD_BDF/driver)")" >&2
+        echo "Run 'mflashkv-ssd unbind' first." >&2; exit 1
+    fi
+    echo "Loading mflashkv_target (bdf=$SSD_BDF serial=$SSD_SERIAL queue_count=$MFLASHKV_QUEUE_COUNT depth=$MFLASHKV_DEPTH)..."
+    insmod "$KO" bdfs="$SSD_BDF" serials="$SSD_SERIAL" \
+        queue_count="$MFLASHKV_QUEUE_COUNT" queue_depth="$MFLASHKV_DEPTH"
+    sleep 1
+    dmesg | tail -5
+    [ -e /dev/mflashkv_target ] && echo "/dev/mflashkv_target is ready."
+}
+
+stop() {
+    need_root
+    if [ -f "$CTL" ] && [ -e /dev/mflashkv_target ]; then
+        echo "Stopping target (index 0)..."
+        "$CTL" stop 0 || true
+    fi
+    if lsmod | awk '$1=="mflashkv_target"{print}' | grep -q .; then
+        rmmod mflashkv_target || { echo "rmmod failed" >&2; exit 1; }
+    fi
+    echo "mflashkv_target unloaded."
+}
+
+status() {
+    echo "Module: $(lsmod | awk '$1=="mflashkv_target"{print "loaded"}' || true)"
+    [ -e /dev/mflashkv_target ] && echo "/dev/mflashkv_target: present" || echo "/dev/mflashkv_target: absent"
+    if [ -e /dev/mflashkv_target ] && [ -x "$CTL" ]; then
+        "$CTL" query 0 1 2>&1 || true
+    fi
+}
+
+case "${1:-status}" in
+    start) start ;;
+    stop) stop ;;
+    restart) stop >/dev/null 2>&1 || true; start ;;
+    status) status ;;
+    *) echo "Usage: $0 {start|stop|restart|status}" >&2; exit 2 ;;
+esac

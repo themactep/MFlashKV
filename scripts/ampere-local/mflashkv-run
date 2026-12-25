@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Run a local-SSD round trip on the spare NVMe.
+# Usage: mflashkv-run read  BLOCK [OUTPUT]
+#        mflashkv-run write BLOCK INPUT
+set -euo pipefail
+SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+. "$SCRIPT_DIR/local-ssd.env"
+: "${MFLASHKV_DIR:=$(cd "$SCRIPT_DIR/../.." && pwd)}"
+
+BUILD="$MFLASHKV_DIR/build/cuda-local/$MFLASHKV_ARCH/d$MFLASHKV_DEPTH"
+ACTION="${1:-}"
+BLOCK="${2:-}"
+FILE="${3:-}"
+if [ -z "$ACTION" ] || [ -z "$BLOCK" ]; then
+    echo "usage: mflashkv-run {read|write} BLOCK [FILE]" >&2; exit 2
+fi
+action="$ACTION"; block="$BLOCK"; file="$FILE"
+
+[ -x "$BUILD/$action" ] || { echo "missing $BUILD/$action (run: make cuda-local ARCH=$MFLASHKV_ARCH DEPTH=$MFLASHKV_DEPTH CC=gcc-14 CXX=g++-14)" >&2; exit 1; }
+[ -e /dev/mflashkv_target ] || { echo "/dev/mflashkv_target missing; run 'mflashkv-target start'" >&2; exit 1; }
+
+need_root() { [ "$(id -u)" -eq 0 ] || { echo "run as root (sudo)" >&2; exit 1; }; }
+need_root
+
+case "$action" in
+    read)
+        out="${file:-$PWD/block.bin}"
+        echo "GPU $MFLASHKV_GPU reading block $block -> $out"
+        "$BUILD/read" --local "$MFLASHKV_GPU" 0 1 "$block" "$out"
+        ls -l "$out"
+        ;;
+    write)
+        [ -n "$file" ] || { echo "write needs INPUT file (4096 bytes)" >&2; exit 2; }
+        echo "GPU $MFLASHKV_GPU writing $file -> block $block"
+        "$BUILD/write" --local "$MFLASHKV_GPU" 0 1 "$block" "$file"
+        ;;
+    *) echo "unknown action $action" >&2; exit 2 ;;
+esac

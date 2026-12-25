@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Switch the spare NVMe controller between the Linux nvme driver and MFlashKV.
+# Usage: mflashkv-ssd {status|unbind|rebind}
+set -euo pipefail
+SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+. "$SCRIPT_DIR/local-ssd.env"
+: "${MFLASHKV_DIR:=$(cd "$SCRIPT_DIR/../.." && pwd)}"
+
+sysfs_dev="/sys/bus/pci/devices/$SSD_BDF"
+drv_dir="/sys/bus/pci/drivers/$SSD_NATIVE_DRIVER"
+
+need_root() { [ "$(id -u)" -eq 0 ] || { echo "run as root (sudo)" >&2; exit 1; }; }
+cur_driver() { [ -e "$sysfs_dev/driver" ] && basename "$(readlink -f "$sysfs_dev/driver")" || echo none; }
+first_nvme_dev() {
+    # Namespace name may differ (nvme0n1, nvme1n1, ...). Resolve from sysfs.
+    local ctrl ns
+    ctrl="$(ls /sys/bus/pci/devices/$SSD_BDF/nvme 2>/dev/null | head -1)"
+    [ -n "$ctrl" ] || return 0
+    ns="$(ls "/sys/bus/pci/devices/$SSD_BDF/nvme/$ctrl" 2>/dev/null | grep -E '^nvme[0-9]+n' | head -1)"
+    [ -n "$ns" ] && echo "/dev/$ns"
+}
+
+status() {
+    echo "BDF          : $SSD_BDF"
+    echo "Serial       : $SSD_SERIAL"
+    echo "Driver       : $(cur_driver || echo none)"
+    echo "BAR0         : $(head -1 "$sysfs_dev/resource" 2>/dev/null)"
+    echo "Block devs   : $(ls /dev/nvme* 2>/dev/null | tr '\n' ' ')"
+    echo "Mounted      : $(lsblk -n -o MOUNTPOINT "$(first_nvme_dev)" 2>/dev/null | tr '\n' ' ')"
+    echo "Module       : $(lsmod | awk '$1=="mflashkv_target"{print "loaded"}' || true)"
+    [ -e /dev/mflashkv_target ] && echo "Target dev   : present" || echo "Target dev   : absent"
+    echo "Kernel       : $(uname -r)"
+    echo "PAGE_SIZE    : $(getconf PAGESIZE)"
+    echo "CUDA build   : $(ls -d "$MFLASHKV_DIR"/build/cuda-local/*/d* 2>/dev/null | tr '\n' ' ')"
+}
+
+unbind() {
+    need_root
+    dev="$(first_nvme_dev)"
+    if [ -n "$dev" ] && [ -n "$(lsblk -n -o MOUNTPOINT "$dev" 2>/dev/null)" ]; then
+        echo "$dev is mounted; refusing to unbind." >&2; exit 1
+    fi
+    if [ -n "$dev" ] && swapon --show=NAME --noheadings 2>/dev/null | grep -q "${dev#/dev/}"; then
+        echo "$dev is in use as swap; refusing to unbind." >&2; exit 1
+    fi
+    if [ ! -e "$sysfs_dev/driver" ]; then
+        echo "$SSD_BDF is already unbound."
+    else
+        echo "Unbinding $SSD_BDF from $(cur_driver)..."
+        echo "$SSD_BDF" > "$drv_dir/unbind"
+    fi
+    echo "Driver now: $(cur_driver || echo none)"
+    echo "Block devs: $(ls /dev/nvme* 2>/dev/null | tr '\n' ' ')"
+}
+
+rebind() {
+    need_root
+    if lsmod | awk '$1=="mflashkv_target"{print}' | grep -q .; then
+        echo "Unloading mflashkv_target (run 'mflashkv-target stop' first if a session is active)..."
+        rmmod mflashkv_target || { echo "rmmod failed; stop the target first" >&2; exit 1; }
+    fi
+    if [ -e "$sysfs_dev/driver" ]; then
+        echo "$SSD_BDF is already bound to $(cur_driver)."
+    else
+        echo "Rebinding $SSD_BDF to $SSD_NATIVE_DRIVER..."
+        echo "$SSD_BDF" > "$drv_dir/bind"
+    fi
+    echo "Driver now: $(cur_driver || echo none)"
+    sleep 1
+    echo "Block devs : $(ls /dev/nvme* 2>/dev/null | tr '\n' ' ')"
+}
+
+case "${1:-status}" in
+    status) status ;;
+    unbind) unbind ;;
+    rebind) rebind ;;
+    *) echo "Usage: $0 {status|unbind|rebind}" >&2; exit 2 ;;
+esac
